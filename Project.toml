@@ -1,0 +1,14 @@
+[deps]
+Arblib = "fb37089c-8514-4489-9461-98f9c8763369"
+IntervalArithmetic = "d1acc4aa-44c8-5952-acd4-ba5d80a2a253"
+JLD2 = "033835bb-8acc-5ee8-8aae-3f567f8a3819"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+RadiiPolynomial = "f2081a94-c849-46b6-8dc9-07bb90ed72a9"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
+
+[compat]
+Arblib = "=1.8.1"
+IntervalArithmetic = "=1.0.12"
+JLD2 = "=0.6.7"
+RadiiPolynomial = "=0.11.13"
+julia = "1.10"
