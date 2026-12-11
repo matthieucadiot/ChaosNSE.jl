@@ -3,7 +3,8 @@
 # B(A,B) has multiplier (h₁k₂−h₂k₁)/|h|². The linearized term also contains B(B,A).
 function fourier_transport(A, K_A, B, K_B; character_A = 0, character_B = 0,
                            symmetric = true, retained_K = K_A + K_B,
-                           retained_M = size(A, 1) + size(B, 1) - 2)
+                           retained_M = size(A, 1) + size(B, 1) - 2,
+                           normwise_inverse = false)
 
     check_character(A, K_A, character_A)
     check_character(B, K_B, character_B)
@@ -44,10 +45,19 @@ function fourier_transport(A, K_A, B, K_B; character_A = 0, character_B = 0,
     phase = nothing
     GC.gc()
 
-    inverse_transform!(even, shape)
-    inverse_transform!(odd, shape)
+    if normwise_inverse
+        # Both parity blocks have disjoint support. The squared Parseval weight
+        # on the stored half of the modes is at most 4/|k|² ≤ 2.
+        even_error = inverse_transform_norm!(even, shape)
+        odd_error = inverse_transform_norm!(odd, shape)
+        transform_error = sqrt(I"2") * hypot(even_error, odd_error)
+    else
+        inverse_transform!(even, shape)
+        inverse_transform!(odd, shape)
+        transform_error = I"0"
+    end
 
-    return (; even, odd, shape, K = retained_K, M = retained_M,
+    return (; even, odd, shape, transform_error, K = retained_K, M = retained_M,
             complete = retained_K == K && retained_M == M, character = character_A + character_B)
 end
 
@@ -212,10 +222,67 @@ function inverse_transform!(values, shape)
 end
 
 
+# Replace the complex balls by their midpoints. Sum the squared radii of
+# the real and imaginary parts to bound the error in the Euclidean norm.
+function center_fourier_balls!(values)
+
+    squared = Mag(0)
+    for z in values
+        re = Arblib.radref(Arblib.realref(z))
+        im = Arblib.radref(Arblib.imagref(z))
+        Arblib.addmul!(squared, re, re)
+        Arblib.addmul!(squared, im, im)
+        Arblib.get_mid!(z, z)
+    end
+
+    return upper_bound(sqrt(interval(Float64, Arb(squared))))
+end
+
+
+# In the corrected periodic residual we need a single error in L²H⁻¹.
+# An inverse DFT of length n divides Euclidean errors by √n (Parseval).
+function inverse_transform_norm!(values, shape)
+
+    error = center_fourier_balls!(values)
+    for z in values
+        Arblib.conj!(z, z)
+    end
+
+    stride = 1
+    for n in shape
+        line = AcbRefVector(n; prec = 128)
+        block = stride * n
+        for first in 1:block:length(values), offset in 0:stride-1
+            start = first + offset
+            for j in 1:n
+                line[j] = values[start + (j - 1) * stride]
+            end
+            Arblib.dft!(line, line)
+            Arblib.div!(line, line, UInt(n))
+            for j in 1:n
+                values[start + (j - 1) * stride] = line[j]
+            end
+        end
+        # The new radii enclose the arithmetic on the preceding midpoints.
+        error = error / sqrt(interval(n)) + center_fourier_balls!(values)
+        stride = block
+    end
+
+    for z in values
+        Arblib.conj!(z, z)
+    end
+    return error
+end
+
+
 # Add the linear term (inΩ + ν|k|² + shift)C to the full transport product.
 # For the orbit, forcing adds the Fourier coefficient of 4cos(4y).
 function fourier_residual(C, K, Ω, product; retained_K, retained_M, shift = 0, forcing = false)
 
+    # The full residual uses a separate enclosure for each Fourier coefficient.
+    if !iszero(product.transform_error)
+        throw(ArgumentError("The full residual requires coefficientwise transport enclosures."))
+    end
     # norm_outside includes every omitted coefficient of the full transport product.
     if !product.complete || K > product.K || size(C, 1) - 1 > product.M
         throw(ArgumentError("The residual norm requires the full product and the support of the linear profile."))

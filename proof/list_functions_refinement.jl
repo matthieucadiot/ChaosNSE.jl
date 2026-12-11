@@ -148,7 +148,8 @@ function periodic_residual_projection(input, correction, C_B, correction_X; reta
     if !(all(isguaranteed, H) && all(isreal, @view H[1, :]))
         error("The corrected orbit requires guaranteed Fourier coefficients and a real temporal mean.")
     end
-    product = fourier_transport(H, K, H, K; symmetric = false, retained_K, retained_M)
+    product = fourier_transport(H, K, H, K; symmetric = false, retained_K, retained_M,
+        normwise_inverse = true)
     R = zeros(Complex{Interval{BigFloat}}, retained_M + 1, length(spatial_modes(retained_K)))
     temporal = imag.(fourier_derivative_factors(retained_M, 1, Ω))
     laplacian = real.(spatial_fourier_diagonal(Laplacian(), retained_K))
@@ -173,9 +174,9 @@ function periodic_residual_projection(input, correction, C_B, correction_X; reta
     if !(all(iscommon, R) && all(isguaranteed, R) && isguaranteed(nonlinear_error))
         error("The retained Fourier coefficients of the corrected residual need finite, guaranteed enclosures.")
     end
-    # The Acb enclosures include the transform error in each retained coefficient.
+    # Charge the norm error once when combining this projection with the linear defect.
     return (; residual = polynomial_sequence(interval.(Float64, R), retained_K),
-        retained_K, retained_M, nonlinear_error, transform_error = I"0")
+        retained_K, retained_M, nonlinear_error, transform_error = product.transform_error)
 end
 
 
