@@ -9,6 +9,7 @@ Table of contents
   - [The local unstable manifold](#the-local-unstable-manifold)
   - [The homoclinic connection](#the-homoclinic-connection)
 - [Utilisation and References](#utilisation-and-references)
+  - [Running one proof](#running-one-proof)
   - [Parallel computation](#parallel-computation)
   - [Julia packages](#julia-packages)
 - [Citation](#citation)
@@ -57,20 +58,38 @@ Together with the bounds on the departure coordinate, these inequalities give th
 
 ## Utilisation and References
 
-Place the 13 JLD2 input files (approximately 46 GB) in `code/data/`. They contain the approximate solutions, the adjoint profiles and the parameters for the proofs. For access to the data, see [Contact](#contact).
+The 13 JLD2 files contain the approximate solutions, the adjoint profiles and the proof parameters. Download all 18 assets of the proof data release into `code/data/` (14.74 GB in total). [GitHub Releases](https://github.com/matthieucadiot/ChaosNSE.jl/releases)
 
-The [Manifest.toml](code/Manifest.toml) records the package versions for Julia 1.12.3. From the repository root, the following commands enter the Julia project, install the dependencies and run all four stages in order.
+From `code/data/`, extract the 11 individual archives and join the parts of the two larger files. The extracted data occupy 45.87 GB.
+
+```sh
+zstd -d *.jld2.zst
+cat connection.jld2.zst.part-* | zstd -d -o connection.jld2
+cat connection_adjoints.jld2.zst.part-* | zstd -d -o connection_adjoints.jld2
+```
+
+The [Manifest.toml](code/Manifest.toml) records the package versions for Julia 1.12.3. From the repository root, install the dependencies once with
 
 ```sh
 cd code
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
-julia --project=. proof/run_all.jl
 ```
 
-Each stage writes its bounds to `code/data/`, respectively in `bounds_periodic.jld2`, `bounds_floquet.jld2`, `bounds_parameterization.jld2` and `bounds_connection.jld2`. Once the preceding bounds have been saved, a stage can be run on its own. For example, from the same `code/` directory, run
+### Running one proof
+
+From the same directory, run the command for the proof you want. Each command reads the approximate data and any required bounds from `code/data/` and saves its result there.
+
+| Proof | Command | Required bounds | Saved bounds |
+| --- | --- | --- | --- |
+| Periodic orbit | `julia --project=. proof/proof_periodic.jl` | None | `bounds_periodic.jld2` |
+| Unstable Floquet pair | `julia --project=. proof/proof_floquet.jl` | Periodic orbit | `bounds_floquet.jld2` |
+| Unstable manifold parameterization | `julia --project=. proof/proof_parameterization.jl` | Periodic orbit and Floquet pair | `bounds_parameterization.jld2` |
+| Homoclinic connection | `julia --project=. proof/proof_connection.jl` | Periodic orbit, Floquet pair and parameterization | `bounds_connection.jld2` |
+
+To run all four proofs in this order, use
 
 ```sh
-julia --project=. proof/proof_connection.jl
+julia --project=. proof/run_all.jl
 ```
 
 The first three certificates record the SHA-256 digests of the orbit, Floquet and chart files used as centers. If a center changes, rerun its stage and the subsequent stages. All four proofs use the unstable exponent stored in `floquet_pair.jld2`, so changing this exponent requires starting again with the periodic orbit.
