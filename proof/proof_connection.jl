@@ -175,7 +175,9 @@ function connection_bounds(reference, candidate, adjoints, directory,
     # Bound the error of the saved Green profiles for the forcing ⟨ηⱼ,b⟩.
     green = connection_green_error(numerical["matching"], matching_pieces,
         reference_initial.initial, tail_bounds; rates)
-    jacobian = connection_jacobian(reference, periodic_certificate)
+
+    # Bound J_z on the sum of the periodic orbit and the reference profile.
+    jacobian = connection_jacobian(reference, periodic, periodic_certificate)
 
     # The unstable and neutral rows determine θ₁ and θ₂. All 17 rows enter the estimates for Qℛ and Q𝒮.
     inverse_reference = connection_inverse(matching, adjoint, reference_initial.boundary,

@@ -442,30 +442,64 @@ function boundary_difference(updated, reference, name)
 end
 
 
-# Bound J_z:H¹→H⁻¹ along the candidate, including the error in the periodic orbit.
-function connection_jacobian(candidate, certificate)
+# Bound J_z:H¹→H⁻¹ for z(t) = γ(t + θ₂) + w(t) along the reference trajectory.
+function connection_jacobian(reference, periodic, certificate)
 
-    finite = I"0"
-    if !(candidate["tail"] == "zero") ||
-       !all(iszero, candidate["nodes/$(length(candidate["edges"]))"])
-        Base.error("The reference candidate needs a zero tail and a zero final node.")
+    edges = reference["edges"]
+    θ₂ = reference["theta"][2]
+    degree = reference["degree"]
+    Ω = certificate["frequency_enclosure"]
+    ν = interval(Float64, periodic["nu"])
+    bounds = certificate["bounds"]
+
+    # On the infinite tail w = 0, so we start with the periodic bound.
+    if reference["tail"] != "zero" || !all(iszero, reference["nodes/$(length(edges))"])
+        error("The reference candidate needs a zero tail and a zero final node.")
+    end
+    C_J = bounds.CJ
+
+    # Keep |k|∞ ≤ 16 and |n| ≤ 64 in Γ. Match the spatial modes of Γ and w.
+    K₀ = 16
+    M₀ = 64
+    Γ = interval.(Float64, positive_coefficients(periodic["Gamma"], periodic["M"]))
+    modes_Γ = spatial_modes(periodic["K"])
+    modes_w = spatial_modes(reference["K"])
+    low_Γ = [max(abs(k₁), abs(k₂)) <= K₀ for (k₁, k₂) in modes_Γ]
+    low_w = [max(abs(k₁), abs(k₂)) <= K₀ for (k₁, k₂) in modes_w]
+    if size(Γ, 2) != length(modes_Γ) || modes_Γ[low_Γ] != modes_w[low_w]
+        error("The low spatial modes of Γ and w must agree.")
     end
 
-    # Bound the transport by summing the Chebyshev envelopes of w.
-    for j in 1:length(candidate["edges"])-1
-        profile = connection_candidate_piece(candidate, j; bound_type = Float64)
-        C = reshape(coefficients(profile), candidate["degree"] + 1, :)
-        envelope = coefficient_envelope(C)
-        finite = interval(max(sup(finite), sup(sum(envelope))))
+    # The two spatial signs cancel the factor 1/2 in the estimate of J_z.
+    # For |n| > M₀, include both temporal signs on the retained spatial modes.
+    spatial = sum(coefficient_envelope(Γ[:, .!low_Γ]))
+    temporal = I"2" * sum(abs, Γ[M₀+2:end, low_Γ])
+    remainder_Γ = upper_bound(spatial + temporal)
+    core = Γ[1:M₀+1, low_Γ]
+
+    # Reuse the Fourier to Chebyshev conversion on intervals of the same length.
+    prepared = nothing
+    for j in 1:length(edges)-1
+        center = (edges[j+1] + edges[j]) / I"2"
+        width = (edges[j+1] - edges[j]) / I"2"
+        if isnothing(prepared) || !isequal_interval(prepared.half_width, width)
+            prepared = prepare_fourier_chebyshev(M₀, degree, Ω, width)
+        end
+
+        # Impose the endpoint values of w and add γ and w before taking absolute values.
+        w = connection_candidate_piece(reference, j; bound_type = Float64)
+        W = reshape(coefficients(w), degree + 1, length(modes_w))
+        γ, tail = fourier_chebyshev_profile(core, center, θ₂, prepared)
+        G = reshape(interval.(Float64, coefficients(γ)), degree + 1, :)
+        Z = G + W[:, low_w]
+
+        # Add the omitted modes of w and Γ and the Chebyshev tail of γ.
+        remainder = sum(coefficient_envelope(W)[.!low_w]) + remainder_Γ + interval(Float64, sum(tail))
+        C_J = max(C_J, upper_bound(ν + sum(coefficient_envelope(Z)) + remainder))
     end
 
-    # Add the periodic Jacobian and the validated error in γ.
-    periodic = certificate["bounds"].CJ
-    error = (I"1" + sqrt(I"2")) * certificate["bounds"].CB * certificate["bounds"].radius
-    global_bound = periodic + finite + error
-    if !isguaranteed(global_bound)
-        Base.error("The Jacobian bound has no guaranteed enclosure.")
-    end
+    # Account for the error between Γ and the exact periodic profile.
+    loss = (I"1" + sqrt(I"2")) * bounds.CB * bounds.radius
 
-    return Dict("global_bound" => global_bound)
+    return Dict("global_bound" => upper_bound(C_J + loss))
 end
